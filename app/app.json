@@ -34,6 +34,12 @@
         }
       ],
       "expo-font"
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "0b6dd3aa-5365-4caf-8a6d-42fcee541d32"
+      }
+    },
+    "owner": "eric124563"
   }
 }
