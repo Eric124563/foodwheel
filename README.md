@@ -36,8 +36,8 @@ npm install
 copy .env.example .env      # 把網址改成電腦的區網 IP 或 Render 網址
 npx expo start
 ```
-- **Android**：手機裝 Expo Go，掃 QR code。手機和電腦要同一個 Wi-Fi。
+- **Android 開發測試**：手機裝 Expo Go，掃 QR code（同一個 Wi-Fi，或用 `npx expo start --tunnel`）。
+- **Android 給組員**：`npx eas-cli@latest build --platform android --profile preview`，建好會給 APK 下載連結。
 - **iPhone (TestFlight)**：
-  1. 把 `app.json` 裡的 `com.changeme.foodwheel` 改成你們自己的 ID。
-  2. 在 EAS 設定 `EXPO_PUBLIC_API_URL`（https 的後端網址）。
-  3. `npx eas-cli@latest build --platform ios --profile production --auto-submit`，登入 Apple Developer 帳號，建置完成會自動上傳到 TestFlight。
+  1. 在 EAS 設定 `EXPO_PUBLIC_API_URL`（https 的後端網址）。
+  2. `npx eas-cli@latest build --platform ios --profile production --auto-submit`，登入 Apple Developer 帳號，建置完成會自動上傳到 TestFlight。
