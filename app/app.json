@@ -33,7 +33,15 @@
           "locationWhenInUsePermission": "美食輪盤需要你的位置來搜尋附近餐廳"
         }
       ],
-      "expo-font"
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "enableMinifyInReleaseBuilds": false
+          }
+        }
+      ]
     ],
     "extra": {
       "eas": {
