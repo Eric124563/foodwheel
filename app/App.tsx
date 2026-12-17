@@ -53,6 +53,17 @@ function Main() {
     locate();
   }, []);
 
+  // 依搜尋距離縮放地圖，讓整個範圍圈剛好入鏡；下方面板打開時把圈往上移
+  function fitCircle(center: { latitude: number; longitude: number }, radius: number, panelOpen: boolean) {
+    const d = (radius / 111000) * 2.6;
+    map.current?.animateToRegion({
+      ...center,
+      latitude: center.latitude - (panelOpen ? d * 0.25 : 0),
+      latitudeDelta: d,
+      longitudeDelta: d,
+    });
+  }
+
   async function locate() {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
@@ -62,7 +73,7 @@ function Main() {
     const { coords: c } = await Location.getCurrentPositionAsync({});
     const here = { latitude: c.latitude, longitude: c.longitude };
     setCoords(here);
-    map.current?.animateToRegion({ ...here, latitudeDelta: 0.012, longitudeDelta: 0.012 });
+    fitCircle(here, filters.radius, false);
   }
 
   async function search() {
@@ -93,9 +104,7 @@ function Main() {
       }
       setResults(data.restaurants);
       setWheel(sample(data.restaurants));
-      // 讓整個搜尋圓圈出現在畫面上半部
-      const d = (filters.radius / 111000) * 2.6;
-      map.current?.animateToRegion({ ...coords, latitude: coords.latitude - d * 0.25, latitudeDelta: d, longitudeDelta: d });
+      fitCircle(coords, filters.radius, true);
     } catch (e) {
       Alert.alert('連不到伺服器', `${(e as Error).message}\n\n請確認網路，或稍等 30 秒讓後端 ${API_URL} 醒來再試。`);
     } finally {
@@ -254,7 +263,11 @@ function Main() {
       {sheetOpen && <FilterSheet
         filters={filters}
         excluded={excluded}
-        onApply={(f) => { setFilters(f); setSheetOpen(false); }}
+        onApply={(f) => {
+          setFilters(f);
+          setSheetOpen(false);
+          if (coords) fitCircle(coords, f.radius, !!results);
+        }}
         onRemoveExcluded={removeExcluded}
         onClose={() => setSheetOpen(false)}
       />}
