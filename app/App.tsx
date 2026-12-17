@@ -15,6 +15,17 @@ import FilterSheet, { Chip } from './src/FilterSheet';
 import Wheel from './src/Wheel';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
+const WHEEL_SIZE = 12; // 超過這個數量就隨機挑，每格才放得下店名
+
+// 隨機挑 n 家（Fisher–Yates），每家被挑中的機會相同
+function sample<T>(list: T[], n = WHEEL_SIZE): T[] {
+  const a = [...list];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+}
 
 export default function App() {
   return (
@@ -35,6 +46,7 @@ function Main() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<Restaurant[] | null>(null);
   const [winner, setWinner] = useState<Restaurant | null>(null);
+  const [wheel, setWheel] = useState<Restaurant[]>([]);
 
   useEffect(() => {
     loadExcluded().then(setExcluded);
@@ -75,13 +87,17 @@ function Main() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+      if (!res.ok) {
+        Alert.alert('搜尋失敗', typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail));
+        return;
+      }
       setResults(data.restaurants);
+      setWheel(sample(data.restaurants));
       // 讓整個搜尋圓圈出現在畫面上半部
       const d = (filters.radius / 111000) * 2.6;
       map.current?.animateToRegion({ ...coords, latitude: coords.latitude - d * 0.25, latitudeDelta: d, longitudeDelta: d });
     } catch (e) {
-      Alert.alert('搜尋失敗', `${(e as Error).message}\n\n請確認後端 ${API_URL} 有在執行。`);
+      Alert.alert('連不到伺服器', `${(e as Error).message}\n\n請確認網路，或稍等 30 秒讓後端 ${API_URL} 醒來再試。`);
     } finally {
       setLoading(false);
     }
@@ -91,7 +107,9 @@ function Main() {
     const next = [...excluded.filter((e) => e.id !== r.id), { id: r.id, name: r.name, until }];
     setExcluded(next);
     await saveExcluded(next);
-    setResults((list) => list?.filter((x) => x.id !== r.id) ?? null);
+    const rest = results?.filter((x) => x.id !== r.id) ?? [];
+    setResults(rest);
+    setWheel(sample(rest));
     setWinner(null);
   }
 
@@ -102,7 +120,7 @@ function Main() {
   }
 
   function onWinner(i: number) {
-    const r = results![i];
+    const r = wheel[i];
     setWinner(r);
     map.current?.animateToRegion({ latitude: r.lat - 0.002, longitude: r.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 });
   }
@@ -177,17 +195,29 @@ function Main() {
         <View style={[styles.panel, { maxHeight: height * 0.68, paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.panelHeader}>
             <Text style={styles.panelTitle}>找到 {results.length} 間餐廳</Text>
-            <Pressable onPress={() => { setResults(null); setWinner(null); }} accessibilityLabel="關閉輪盤">
+            <Pressable onPress={() => { setResults(null); setWinner(null); setWheel([]); }} accessibilityLabel="關閉輪盤">
               <MaterialIcons name="close" size={24} color="#5F6368" />
             </Pressable>
           </View>
           <ScrollView contentContainerStyle={{ alignItems: 'center' }}>
-            {results.length === 0 ? (
+            {results.length === 0 && (
               <Text style={styles.empty}>這個範圍內沒有符合條件的餐廳，試著放寬篩選或加大距離。</Text>
-            ) : (
-              <Wheel labels={results.map((r) => r.name)} size={Math.min(width - 64, 300)} onResult={onWinner} />
+            )}
+            {results.length > 0 && !winner && (
+              <>
+                {results.length > WHEEL_SIZE && (
+                  <View style={styles.shuffleRow}>
+                    <Text style={styles.hint}>隨機挑 {WHEEL_SIZE} 家上輪盤</Text>
+                    <Pressable onPress={() => setWheel(sample(results))} accessibilityRole="button" style={styles.outline}>
+                      <Text style={styles.outlineText}>換一組</Text>
+                    </Pressable>
+                  </View>
+                )}
+                <Wheel labels={wheel.map((r) => r.name)} size={Math.min(width - 64, 300)} onResult={onWinner} />
+              </>
             )}
 
+            {/* 抽中後收起輪盤，只留像 Google Maps 店家資訊的卡片 */}
             {winner && (
               <View style={styles.card}>
                 <Text style={styles.cardName}>🎉 {winner.name}</Text>
@@ -211,14 +241,10 @@ function Main() {
                     <Text style={styles.outlineText}>不想吃</Text>
                   </Pressable>
                 </View>
-              </View>
-            )}
-
-            {results.length > 30 && (
-              <View style={{ alignSelf: 'stretch', marginTop: 8 }}>
-                {results.map((r, i) => (
-                  <Text key={r.id} style={styles.listItem}>{i + 1}. {r.name}（{formatDistance(r.distance)}）</Text>
-                ))}
+                <Pressable style={styles.again} onPress={() => setWinner(null)} accessibilityRole="button">
+                  <MaterialIcons name="refresh" size={18} color="#1A73E8" />
+                  <Text style={styles.outlineText}>再轉一次</Text>
+                </Pressable>
               </View>
             )}
           </ScrollView>
@@ -269,7 +295,7 @@ const styles = StyleSheet.create({
   panelHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
   panelTitle: { fontSize: 18, fontWeight: '600', color: '#202124' },
   empty: { color: '#70757A', textAlign: 'center', marginVertical: 32 },
-  card: { alignSelf: 'stretch', marginTop: 16, padding: 16, borderRadius: 12, backgroundColor: '#F8F9FA' },
+  card: { alignSelf: 'stretch', marginTop: 4, padding: 16, borderRadius: 12, backgroundColor: '#F8F9FA' },
   cardName: { fontSize: 20, fontWeight: '700', color: '#202124' },
   cardMeta: { color: '#5F6368', marginTop: 4 },
   cardAddr: { color: '#70757A', marginTop: 4, fontSize: 13 },
@@ -281,5 +307,7 @@ const styles = StyleSheet.create({
   primaryText: { color: '#fff', fontWeight: '600' },
   outline: { borderWidth: 1, borderColor: '#DADCE0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   outlineText: { color: '#1A73E8', fontWeight: '600' },
-  listItem: { color: '#3C4043', paddingVertical: 4 },
+  shuffleRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  hint: { color: '#70757A' },
+  again: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 12, paddingVertical: 8 },
 });

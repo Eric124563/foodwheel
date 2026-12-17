@@ -68,8 +68,7 @@ export default function Wheel({ labels, size, onResult }: Props) {
           )}
           {labels.map((label, i) => {
             const center = (i + 0.5) * seg;
-            // 太多格時名稱放不下，改顯示編號（對照下方清單）
-            const text = n > 30 ? String(i + 1) : label.length > 6 ? label.slice(0, 6) + '…' : label;
+            const text = label.length > 6 ? label.slice(0, 6) + '…' : label;
             return (
               <G key={`t${i}`} rotation={center - 90} origin={`${r}, ${r}`}>
                 <SvgText x={r + r * 0.58} y={r + fontSize / 3} fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="middle">

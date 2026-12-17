@@ -7,6 +7,7 @@
 import asyncio
 import math
 import os
+import time
 from typing import Literal
 
 import httpx
@@ -22,6 +23,8 @@ FIELD_MASK = ",".join([
     "nextPageToken",
 ])
 MAX_PAGES = 3  # Google 每次查詢最多 3 頁 × 20 筆 = 60 筆
+MAX_CALLS = 6  # 每次搜尋的 Google 呼叫預算（選很多種類時每種至少還是 1 次）
+CACHE_SECONDS = 600
 
 # 每個類型搭配的中文關鍵字。實測台北車站 1km：日式用「餐廳」只查到 4 家、用「日式料理」查到 54 家
 TYPE_QUERIES = {
@@ -119,8 +122,22 @@ def apply_filters(places: list[dict], req: SearchRequest) -> list[dict]:
     return sorted(out, key=lambda p: p["distance"])
 
 
-async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_type: str) -> list[dict]:
-    """查單一餐廳類型，最多翻 3 頁。"""
+def pages_for(type_count: int) -> int:
+    """每次搜尋最多呼叫 Google 約 MAX_CALLS 次：選越多種類，每種翻越少頁（至少 1 頁）。"""
+    return max(1, min(MAX_PAGES, MAX_CALLS // type_count))
+
+
+# 同一地點、範圍、類型 10 分鐘內重查直接用快取；只改價位/星等等篩選完全不會再呼叫 Google
+# shortcut: 存在記憶體，Render 重啟就清空、多台機器不共用；要長期省配額再換 Redis 之類
+_cache: dict[tuple, tuple[float, list[dict]]] = {}
+
+
+async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_type: str, pages: int) -> list[dict]:
+    """查單一餐廳類型，最多翻 pages 頁。"""
+    key = (included_type, round(req.lat, 3), round(req.lng, 3), req.radius, pages)  # 0.001 度約 100 公尺
+    hit = _cache.get(key)
+    if hit and time.time() - hit[0] < CACHE_SECONDS:
+        return hit[1]
     # Text Search 只能用矩形做硬限制：取圓的外接矩形，角落多出來的店後面再用 distance_m 過濾
     dlat = req.radius / 111320
     dlng = req.radius / (111320 * math.cos(math.radians(req.lat)))
@@ -136,8 +153,10 @@ async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_typ
         }},
     }
     places = []
-    for _ in range(MAX_PAGES):
+    for _ in range(pages):
         r = await client.post(PLACES_URL, json=body)
+        if r.status_code == 429:
+            raise HTTPException(429, "今天的 Google 查詢次數已用完。請明天再試，或到 Google Cloud 提高 Places API 的每日配額。")
         if r.status_code != 200:
             raise HTTPException(502, f"Google Places 錯誤：{r.text[:300]}")
         data = r.json()
@@ -145,6 +164,9 @@ async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_typ
         if "nextPageToken" not in data:
             break
         body["pageToken"] = data["nextPageToken"]
+    if len(_cache) > 1000:  # 避免免費方案的記憶體被塞爆
+        _cache.clear()
+    _cache[key] = (time.time(), places)
     return places
 
 
@@ -156,7 +178,8 @@ async def search(req: SearchRequest) -> dict:
     headers = {"X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK}
     types = req.food_types or ["restaurant"]
     async with httpx.AsyncClient(headers=headers, timeout=15) as client:
-        results = await asyncio.gather(*(fetch_type(client, req, t) for t in types))
+        pages = pages_for(len(types))
+        results = await asyncio.gather(*(fetch_type(client, req, t, pages) for t in types))
     # 不同類型可能查到同一家店，用 id 去除重複
     unique = {p["id"]: simplify(p, req.lat, req.lng) for batch in results for p in batch}
     restaurants = apply_filters(list(unique.values()), req)
