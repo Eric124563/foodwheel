@@ -1,0 +1,168 @@
+"""美食輪盤後端：向 Google Places API (New) 查附近餐廳，再用 Python 依使用者條件篩選。
+
+執行：
+    set GOOGLE_PLACES_API_KEY=你的金鑰
+    uvicorn main:app --host 0.0.0.0 --port 8000
+"""
+import asyncio
+import math
+import os
+from typing import Literal
+
+import httpx
+from fastapi import FastAPI, HTTPException
+from pydantic import BaseModel, Field
+
+PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
+FIELD_MASK = ",".join([
+    "places.id", "places.displayName", "places.location", "places.formattedAddress",
+    "places.rating", "places.userRatingCount", "places.priceLevel",
+    "places.currentOpeningHours.openNow", "places.dineIn", "places.takeout",
+    "places.delivery", "places.primaryTypeDisplayName", "places.googleMapsUri",
+    "nextPageToken",
+])
+MAX_PAGES = 3  # Google 每次查詢最多 3 頁 × 20 筆 = 60 筆
+
+# 每個類型搭配的中文關鍵字。實測台北車站 1km：日式用「餐廳」只查到 4 家、用「日式料理」查到 54 家
+TYPE_QUERIES = {
+    "restaurant": "餐廳",
+    "chinese_restaurant": "中式料理",
+    "japanese_restaurant": "日式料理",
+    "korean_restaurant": "韓式料理",
+    "thai_restaurant": "泰式料理",
+    "vietnamese_restaurant": "越南料理",
+    "italian_restaurant": "義式料理",
+    "american_restaurant": "美式餐廳",
+    "ramen_restaurant": "拉麵",
+    "yakiniku_restaurant": "燒肉",
+    "fast_food_restaurant": "速食",
+    "brunch_restaurant": "早午餐",
+    "cafe": "咖啡廳",
+    "vegetarian_restaurant": "素食",
+}
+
+# Google 的價位代碼 → 1~4 級（$ ~ $$$$）
+PRICE_LEVELS = {
+    "PRICE_LEVEL_FREE": 0,
+    "PRICE_LEVEL_INEXPENSIVE": 1,
+    "PRICE_LEVEL_MODERATE": 2,
+    "PRICE_LEVEL_EXPENSIVE": 3,
+    "PRICE_LEVEL_VERY_EXPENSIVE": 4,
+}
+
+
+class SearchRequest(BaseModel):
+    lat: float = Field(ge=-90, le=90)
+    lng: float = Field(ge=-180, le=180)
+    radius: int = Field(500, ge=100, le=5000)              # 公尺，預設 500m
+    food_types: list[str] = []                             # Google 類型，例如 japanese_restaurant；空 = 全部餐廳
+    price_levels: list[int] = []                           # 1~4；空 = 不限
+    open_now: bool = False                                 # ① 現在營業中
+    min_rating: float = Field(0, ge=0, le=5)               # ② 最低星等
+    min_reviews: int = Field(0, ge=0)                      # ③ 評論數下限
+    dine_mode: Literal["any", "dineIn", "takeout", "delivery"] = "any"  # ④ 用餐方式
+    exclude_ids: list[str] = []                            # ⑤ 排除清單（app 端記錄的 place id）
+
+
+app = FastAPI(title="美食輪盤 API")
+
+
+def distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Haversine 公式：兩個經緯度之間的地表距離（公尺）。"""
+    r = 6371000
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+def simplify(place: dict, lat: float, lng: float) -> dict:
+    """把 Google 回傳的巢狀資料整理成 app 好用的扁平格式。"""
+    loc = place.get("location", {})
+    return {
+        "id": place["id"],
+        "name": place.get("displayName", {}).get("text", "（無名稱）"),
+        "address": place.get("formattedAddress", ""),
+        "lat": loc.get("latitude"),
+        "lng": loc.get("longitude"),
+        "distance": round(distance_m(lat, lng, loc.get("latitude", lat), loc.get("longitude", lng))),
+        "rating": place.get("rating"),
+        "reviews": place.get("userRatingCount", 0),
+        "price": PRICE_LEVELS.get(place.get("priceLevel")),  # None = Google 沒有價位資料
+        "open_now": place.get("currentOpeningHours", {}).get("openNow"),
+        "dineIn": place.get("dineIn"),
+        "takeout": place.get("takeout"),
+        "delivery": place.get("delivery"),
+        "category": place.get("primaryTypeDisplayName", {}).get("text", ""),
+        "maps_url": place.get("googleMapsUri", ""),
+    }
+
+
+def apply_filters(places: list[dict], req: SearchRequest) -> list[dict]:
+    """依使用者條件篩選，再依距離由近到遠排序。缺資料的店在該條件有設定時會被排除。"""
+    excluded = set(req.exclude_ids)
+    out = []
+    for p in places:
+        if p["id"] in excluded or p["distance"] > req.radius:
+            continue
+        if req.price_levels and p["price"] not in req.price_levels:
+            continue
+        if req.open_now and p["open_now"] is not True:
+            continue
+        if req.min_rating and (p["rating"] or 0) < req.min_rating:
+            continue
+        if p["reviews"] < req.min_reviews:
+            continue
+        if req.dine_mode != "any" and p[req.dine_mode] is not True:
+            continue
+        out.append(p)
+    return sorted(out, key=lambda p: p["distance"])
+
+
+async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_type: str) -> list[dict]:
+    """查單一餐廳類型，最多翻 3 頁。"""
+    # Text Search 只能用矩形做硬限制：取圓的外接矩形，角落多出來的店後面再用 distance_m 過濾
+    dlat = req.radius / 111320
+    dlng = req.radius / (111320 * math.cos(math.radians(req.lat)))
+    body = {
+        "textQuery": TYPE_QUERIES.get(included_type, "餐廳"),
+        "includedType": included_type,
+        "strictTypeFiltering": True,
+        "languageCode": "zh-TW",
+        "pageSize": 20,
+        "locationRestriction": {"rectangle": {
+            "low": {"latitude": req.lat - dlat, "longitude": req.lng - dlng},
+            "high": {"latitude": req.lat + dlat, "longitude": req.lng + dlng},
+        }},
+    }
+    places = []
+    for _ in range(MAX_PAGES):
+        r = await client.post(PLACES_URL, json=body)
+        if r.status_code != 200:
+            raise HTTPException(502, f"Google Places 錯誤：{r.text[:300]}")
+        data = r.json()
+        places += data.get("places", [])
+        if "nextPageToken" not in data:
+            break
+        body["pageToken"] = data["nextPageToken"]
+    return places
+
+
+@app.post("/search")
+async def search(req: SearchRequest) -> dict:
+    key = os.environ.get("GOOGLE_PLACES_API_KEY")
+    if not key:
+        raise HTTPException(500, "伺服器沒有設定 GOOGLE_PLACES_API_KEY")
+    headers = {"X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK}
+    types = req.food_types or ["restaurant"]
+    async with httpx.AsyncClient(headers=headers, timeout=15) as client:
+        results = await asyncio.gather(*(fetch_type(client, req, t) for t in types))
+    # 不同類型可能查到同一家店，用 id 去除重複
+    unique = {p["id"]: simplify(p, req.lat, req.lng) for batch in results for p in batch}
+    restaurants = apply_filters(list(unique.values()), req)
+    return {"count": len(restaurants), "restaurants": restaurants}
+
+
+@app.get("/")
+def health() -> dict:
+    return {"ok": True}

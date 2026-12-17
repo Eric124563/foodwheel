@@ -1,0 +1,13 @@
+# Render Blueprint：New → Blueprint → 選這個 repo，就會照這裡的設定建立後端
+services:
+  - type: web
+    name: foodwheel-api
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /
+    envVars:
+      - key: GOOGLE_PLACES_API_KEY
+        sync: false # 部署時 Render 會要你自己貼上金鑰，不會存在 GitHub
