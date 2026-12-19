@@ -53,6 +53,7 @@ class FakeClient:
 
     async def post(self, url, json):
         self.calls += 1
+        self.body = json
         return FakeResponse(self.status, {"places": [{"id": "x"}]})
 
 
@@ -61,6 +62,11 @@ req = SearchRequest(lat=24.968, lng=121.195)
 assert asyncio.run(fetch_type(client, req, "restaurant", 3)) == [{"id": "x"}]
 asyncio.run(fetch_type(client, req, "restaurant", 3))
 assert client.calls == 1
+assert client.body["includedType"] == "restaurant"
+
+# 小吃、早餐店只用關鍵字查，不限 Google 類型
+asyncio.run(fetch_type(client, req, "小吃", 1))
+assert client.body["textQuery"] == "小吃" and "includedType" not in client.body
 
 try:
     asyncio.run(fetch_type(FakeClient(429), SearchRequest(lat=1, lng=1), "restaurant", 1))

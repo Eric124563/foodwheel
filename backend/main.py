@@ -44,6 +44,10 @@ TYPE_QUERIES = {
     "vegetarian_restaurant": "素食",
 }
 
+# 沒選食物種類時查這些。小吃、早餐店在 Google 上的分類很雜，所以不限類型、只用關鍵字查
+KEYWORD_ONLY = ["小吃", "早餐店"]
+DEFAULT_TYPES = ["restaurant", "fast_food_restaurant", *KEYWORD_ONLY]
+
 # Google 的價位代碼 → 1~4 級（$ ~ $$$$）
 PRICE_LEVELS = {
     "PRICE_LEVEL_FREE": 0,
@@ -142,9 +146,7 @@ async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_typ
     dlat = req.radius / 111320
     dlng = req.radius / (111320 * math.cos(math.radians(req.lat)))
     body = {
-        "textQuery": TYPE_QUERIES.get(included_type, "餐廳"),
-        "includedType": included_type,
-        "strictTypeFiltering": True,
+        "textQuery": TYPE_QUERIES.get(included_type, included_type),
         "languageCode": "zh-TW",
         "pageSize": 20,
         "locationRestriction": {"rectangle": {
@@ -152,6 +154,8 @@ async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_typ
             "high": {"latitude": req.lat + dlat, "longitude": req.lng + dlng},
         }},
     }
+    if included_type not in KEYWORD_ONLY:
+        body |= {"includedType": included_type, "strictTypeFiltering": True}
     places = []
     for _ in range(pages):
         r = await client.post(PLACES_URL, json=body)
@@ -176,9 +180,10 @@ async def search(req: SearchRequest) -> dict:
     if not key:
         raise HTTPException(500, "伺服器沒有設定 GOOGLE_PLACES_API_KEY")
     headers = {"X-Goog-Api-Key": key, "X-Goog-FieldMask": FIELD_MASK}
-    types = req.food_types or ["restaurant"]
+    types = req.food_types or DEFAULT_TYPES
     async with httpx.AsyncClient(headers=headers, timeout=15) as client:
-        pages = pages_for(len(types))
+        # 預設搜尋要盡量找齊，每種都翻滿（最多 12 次呼叫）；有選種類才套用呼叫預算
+        pages = pages_for(len(types)) if req.food_types else MAX_PAGES
         results = await asyncio.gather(*(fetch_type(client, req, t, pages) for t in types))
     # 不同類型可能查到同一家店，用 id 去除重複
     unique = {p["id"]: simplify(p, req.lat, req.lng) for batch in results for p in batch}
