@@ -39,7 +39,10 @@ export default function Wheel({ labels, size, onResult }: Props) {
     });
   };
 
-  const fontSize = Math.max(8, Math.min(13, 16 - n / 3));
+  // 店名靠外緣對齊（外緣最寬）；字級取 7 個字最內側那端仍不超出格子的大小
+  // shortcut: 超過約 120 家字會小於 6，看不清楚時再加點格子放大或指針店名
+  const segRad = (2 * Math.PI) / n;
+  const fontSize = Math.min(13, (segRad * (r - 4)) / (1 + 7 * segRad));
   const rotate = rotation.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });
 
   return (
@@ -61,7 +64,7 @@ export default function Wheel({ labels, size, onResult }: Props) {
                   d={`M${r},${r} L${x0},${y0} A${r},${r} 0 ${seg > 180 ? 1 : 0} 1 ${x1},${y1} Z`}
                   fill={color}
                   stroke="#fff"
-                  strokeWidth={1}
+                  strokeWidth={n > 40 ? 0.5 : 1}
                 />
               );
             })
@@ -71,7 +74,7 @@ export default function Wheel({ labels, size, onResult }: Props) {
             const text = label.length > 6 ? label.slice(0, 6) + '…' : label;
             return (
               <G key={`t${i}`} rotation={center - 90} origin={`${r}, ${r}`}>
-                <SvgText x={r + r * 0.58} y={r + fontSize / 3} fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="middle">
+                <SvgText x={size - 4} y={r + fontSize / 3} fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="end">
                   {text}
                 </SvgText>
               </G>

@@ -15,17 +15,6 @@ import FilterSheet, { Chip } from './src/FilterSheet';
 import Wheel from './src/Wheel';
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;
-const WHEEL_SIZE = 12; // 超過這個數量就隨機挑，每格才放得下店名
-
-// 隨機挑 n 家（Fisher–Yates），每家被挑中的機會相同
-function sample<T>(list: T[], n = WHEEL_SIZE): T[] {
-  const a = [...list];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a.slice(0, n);
-}
 
 export default function App() {
   return (
@@ -46,7 +35,6 @@ function Main() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<Restaurant[] | null>(null);
   const [winner, setWinner] = useState<Restaurant | null>(null);
-  const [wheel, setWheel] = useState<Restaurant[]>([]);
 
   useEffect(() => {
     loadExcluded().then(setExcluded);
@@ -103,7 +91,6 @@ function Main() {
         return;
       }
       setResults(data.restaurants);
-      setWheel(sample(data.restaurants));
       fitCircle(coords, filters.radius, true);
     } catch (e) {
       Alert.alert('連不到伺服器', `${(e as Error).message}\n\n請確認網路，或稍等 30 秒讓後端 ${API_URL} 醒來再試。`);
@@ -116,9 +103,7 @@ function Main() {
     const next = [...excluded.filter((e) => e.id !== r.id), { id: r.id, name: r.name, until }];
     setExcluded(next);
     await saveExcluded(next);
-    const rest = results?.filter((x) => x.id !== r.id) ?? [];
-    setResults(rest);
-    setWheel(sample(rest));
+    setResults(results?.filter((x) => x.id !== r.id) ?? []);
     setWinner(null);
   }
 
@@ -128,8 +113,7 @@ function Main() {
     await saveExcluded(next);
   }
 
-  function onWinner(i: number) {
-    const r = wheel[i];
+  function onWinner(r: Restaurant) {
     setWinner(r);
     map.current?.animateToRegion({ latitude: r.lat - 0.002, longitude: r.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 });
   }
@@ -204,7 +188,7 @@ function Main() {
         <View style={[styles.panel, { maxHeight: height * 0.68, paddingBottom: insets.bottom + 12 }]}>
           <View style={styles.panelHeader}>
             <Text style={styles.panelTitle}>找到 {results.length} 間餐廳</Text>
-            <Pressable onPress={() => { setResults(null); setWinner(null); setWheel([]); }} accessibilityLabel="關閉輪盤">
+            <Pressable onPress={() => { setResults(null); setWinner(null); }} accessibilityLabel="關閉輪盤">
               <MaterialIcons name="close" size={24} color="#5F6368" />
             </Pressable>
           </View>
@@ -213,17 +197,7 @@ function Main() {
               <Text style={styles.empty}>這個範圍內沒有符合條件的餐廳，試著放寬篩選或加大距離。</Text>
             )}
             {results.length > 0 && !winner && (
-              <>
-                {results.length > WHEEL_SIZE && (
-                  <View style={styles.shuffleRow}>
-                    <Text style={styles.hint}>隨機挑 {WHEEL_SIZE} 家上輪盤</Text>
-                    <Pressable onPress={() => setWheel(sample(results))} accessibilityRole="button" style={styles.outline}>
-                      <Text style={styles.outlineText}>換一組</Text>
-                    </Pressable>
-                  </View>
-                )}
-                <Wheel labels={wheel.map((r) => r.name)} size={Math.min(width - 64, 300)} onResult={onWinner} />
-              </>
+              <Wheel labels={results.map((r) => r.name)} size={Math.min(width - 32, 340)} onResult={(i) => onWinner(results[i])} />
             )}
 
             {/* 抽中後收起輪盤，只留像 Google Maps 店家資訊的卡片 */}
@@ -320,7 +294,5 @@ const styles = StyleSheet.create({
   primaryText: { color: '#fff', fontWeight: '600' },
   outline: { borderWidth: 1, borderColor: '#DADCE0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   outlineText: { color: '#1A73E8', fontWeight: '600' },
-  shuffleRow: { alignSelf: 'stretch', flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  hint: { color: '#70757A' },
   again: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 12, paddingVertical: 8 },
 });
