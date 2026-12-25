@@ -1,5 +1,5 @@
 // 篩選條件頁（從下方滑出）：距離、價位、種類、營業中、星等、評論數、用餐方式、心情快問、情境、排除清單
-// 在這裡改的條件要按「套用」才會生效；按背景或返回鍵就是取消
+// 按「搜尋」才會套用條件並開始搜尋；按背景或返回鍵就是取消
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
@@ -145,7 +145,7 @@ export default function FilterSheet({ filters, excluded, onApply, onRemoveExclud
           ))}
         </ScrollView>
         <Pressable style={styles.apply} onPress={() => onApply(f)} accessibilityRole="button">
-          <Text style={styles.applyText}>套用</Text>
+          <Text style={styles.applyText}>搜尋</Text>
         </Pressable>
       </View>
     </Modal>

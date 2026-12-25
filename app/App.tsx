@@ -77,8 +77,8 @@ function Main() {
   }
 
   // 把位置、篩選條件、心情快問、飲食紀錄送到後端；後端回傳符合條件的餐廳（含權重）和天氣
-  // history 參數：剛按「就吃這個」時要用最新紀錄重查，不能等 React 更新 state
-  async function search(history = log) {
+  // history、f 參數：剛按「就吃這個」或剛按篩選頁的「搜尋」時，要用最新的值查，不能等 React 更新 state
+  async function search(history = log, f = filters) {
     if (!coords) return locate();
     setLoading(true);
     setWinner(null);
@@ -89,16 +89,16 @@ function Main() {
         body: JSON.stringify({
           lat: coords.latitude,
           lng: coords.longitude,
-          radius: filters.radius,
-          food_types: filters.foodTypes,
-          price_levels: filters.priceLevels,
-          open_now: filters.openNow,
-          min_rating: filters.minRating,
-          min_reviews: filters.minReviews,
-          dine_mode: filters.dineMode,
+          radius: f.radius,
+          food_types: f.foodTypes,
+          price_levels: f.priceLevels,
+          open_now: f.openNow,
+          min_rating: f.minRating,
+          min_reviews: f.minReviews,
+          dine_mode: f.dineMode,
           exclude_ids: excluded.map((e) => e.id),
-          scene: filters.scene,
-          mood: filters.mood,
+          scene: f.scene,
+          mood: f.mood,
           history: history.slice(-100),
         }),
       });
@@ -109,7 +109,7 @@ function Main() {
       }
       setResults(data.restaurants);
       setContext(data.context);
-      fitCircle(coords, filters.radius, true);
+      fitCircle(coords, f.radius, true);
     } catch (e) {
       Alert.alert('連不到伺服器', `${(e as Error).message}\n\n請確認網路，或稍等 30 秒讓後端 ${API_URL} 醒來再試。`);
     } finally {
@@ -187,7 +187,6 @@ function Main() {
           <Text style={styles.searchText} numberOfLines={1}>
             {formatDistance(filters.radius)}內的{typeLabel}餐廳
           </Text>
-          <MaterialIcons name="tune" size={22} color="#5F6368" />
         </Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           <Chip label={`篩選${filterCount ? `（${filterCount}）` : ''}`} selected={filterCount > 0} onPress={() => setSheetOpen(true)} />
@@ -206,7 +205,7 @@ function Main() {
           <Pressable style={[styles.fab, { bottom: insets.bottom + 96 }]} onPress={locate} accessibilityLabel="回到我的位置">
             <MaterialIcons name="my-location" size={24} color="#1A73E8" />
           </Pressable>
-          <Pressable style={[styles.searchBtn, { bottom: insets.bottom + 24 }]} onPress={() => search()} disabled={loading}
+          <Pressable style={[styles.searchBtn, { bottom: insets.bottom + 24 }]} onPress={() => setSheetOpen(true)} disabled={loading}
             accessibilityRole="button">
             {loading ? <ActivityIndicator color="#fff" /> : <MaterialIcons name="casino" size={22} color="#fff" />}
             <Text style={styles.searchBtnText}>{loading ? '搜尋中…' : '搜尋附近餐廳'}</Text>
@@ -297,9 +296,10 @@ function Main() {
         filters={filters}
         excluded={excluded}
         onApply={(f) => {
+          // 篩選頁按「搜尋」：存下條件並直接用新條件搜尋
           setFilters(f);
           setSheetOpen(false);
-          if (coords) fitCircle(coords, f.radius, !!results);
+          search(log, f);
         }}
         onRemoveExcluded={removeExcluded}
         onClose={() => setSheetOpen(false)}
