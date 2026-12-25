@@ -1,0 +1,5 @@
+{
+  // 關掉中文全形符號（：，「」）的黃色框框提醒，這些字元是故意用的
+  "editor.unicodeHighlight.ambiguousCharacters": false,
+  "editor.unicodeHighlight.allowedLocales": { "zh-hant": true, "zh-hans": true }
+}
