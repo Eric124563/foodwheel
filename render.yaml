@@ -1,13 +1,17 @@
-# Render Blueprint：New → Blueprint → 選這個 repo，就會照這裡的設定建立後端
+# Render 部署設定檔（Render Blueprint）
+# 作用：告訴 Render 雲端主機「怎麼把 backend 資料夾的 Python 後端跑起來」。
+# 用法：Render 網站 → New → Blueprint → 選這個 GitHub repo，Render 就會照下面的設定建立後端。
+# 之後每次 push 到 GitHub 的 main 分支，Render 都會自動重新部署，不用手動操作。
 services:
-  - type: web
-    name: foodwheel-api
-    runtime: python
-    plan: free
-    rootDir: backend
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT
-    healthCheckPath: /
-    envVars:
-      - key: GOOGLE_PLACES_API_KEY
-        sync: false # 部署時 Render 會要你自己貼上金鑰，不會存在 GitHub
+  - type: web                    # 服務類型：網站 / API（會給一個公開網址，App 就是連這個網址）
+    name: foodwheel-api          # 服務名稱，網址會長得像 https://foodwheel-api-xxxx.onrender.com
+    runtime: python              # 用 Python 執行
+    plan: free                   # 免費方案：15 分鐘沒人用會休眠，下次第一個請求要等約 30 秒喚醒
+    rootDir: backend             # 只部署 repo 裡的 backend 資料夾
+    buildCommand: pip install -r requirements.txt                 # 部署時先安裝套件（fastapi、uvicorn、httpx、tzdata）
+    startCommand: uvicorn main:app --host 0.0.0.0 --port $PORT    # 啟動伺服器：執行 main.py 裡的 app；$PORT 由 Render 提供
+    healthCheckPath: /           # Render 會定期打這個網址（main.py 的 health()）確認伺服器還活著
+    envVars:                     # 環境變數：不想寫進程式碼的設定
+      - key: GOOGLE_PLACES_API_KEY   # Google Places 金鑰，後端用它查附近餐廳
+        sync: false                  # false = 值不寫在這個檔案裡；第一次建立時 Render 會要你在網站上貼上金鑰
+                                     # 這樣金鑰就不會被上傳到 GitHub，別人看到程式碼也拿不到

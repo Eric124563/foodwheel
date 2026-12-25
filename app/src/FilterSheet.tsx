@@ -1,3 +1,5 @@
+// 篩選條件頁（從下方滑出）：距離、價位、種類、營業中、星等、評論數、用餐方式、心情快問、情境、排除清單
+// 在這裡改的條件要按「套用」才會生效；按背景或返回鍵就是取消
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
@@ -13,6 +15,7 @@ type Props = {
   onClose: () => void;
 };
 
+// 像 Google Maps 的圓角小按鈕，選取時變藍色；主畫面上方的 chips 也共用這個元件
 export function Chip({ label, selected, onPress }: { label: string; selected: boolean; onPress: () => void }) {
   return (
     <Pressable
@@ -26,6 +29,7 @@ export function Chip({ label, selected, onPress }: { label: string; selected: bo
   );
 }
 
+// 多選用：清單裡有就拿掉、沒有就加入
 const toggle = <T,>(list: T[], v: T) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
 export default function FilterSheet({ filters, excluded, onApply, onRemoveExcluded, onClose }: Props) {

@@ -1,11 +1,14 @@
+// 共用設定與型別：後端網址、篩選條件的預設值與選項、餐廳資料格式、存在手機裡的資料（AsyncStorage）
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+// 後端網址：打包時由 EAS 環境變數 EXPO_PUBLIC_API_URL 提供（Render 的網址）；本機開發預設連 localhost
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 export type DineMode = 'any' | 'dineIn' | 'takeout' | 'delivery';
 export type Scene = 'real' | 'rain_dinner' | 'hot_noon';
 export type Mood = { rush: string; feel: string; budget: string };
 
+// 使用者在篩選頁設定的條件，搜尋時會原樣送到後端
 export type Filters = {
   radius: number;
   foodTypes: string[];
@@ -30,6 +33,7 @@ export const DEFAULT_FILTERS: Filters = {
   mood: { rush: '隨便', feel: '隨便', budget: '隨便' },
 };
 
+// 後端回傳的一家餐廳（欄位對應 backend/main.py 的 simplify()）
 export type Restaurant = {
   id: string;
   name: string;
@@ -48,6 +52,7 @@ export type Restaurant = {
   why: string[]; // 權重的原因，例如「下雨想喝熱湯」
 };
 
+// 這次搜尋用到的情境：氣溫（讀不到是 null）、是否下雨、幾點
 export type Context = { temp: number | null; rain: boolean; hour: number };
 
 // Google Places 的餐廳類型（Table A）
@@ -67,6 +72,7 @@ export const FOOD_TYPES = [
   { id: 'vegetarian_restaurant', label: '素食' },
 ];
 
+// 篩選頁的選項
 export const RADIUS_OPTIONS = [200, 500, 1000, 2000, 3000];
 export const RATING_OPTIONS = [0, 3.5, 4, 4.5];
 export const REVIEW_OPTIONS = [0, 10, 50, 100, 500];
@@ -89,6 +95,7 @@ export const MOOD_QUESTIONS: { id: keyof Mood; label: string; options: string[] 
   { id: 'budget', label: '💰 想省錢嗎？', options: ['隨便', '省一點', '吃好點'] },
 ];
 
+// 顯示用：500 → 「500 公尺」、1500 → 「1.5 公里」；價位 2 → 「$$」
 export const formatDistance = (m: number) => (m < 1000 ? `${m} 公尺` : `${(m / 1000).toFixed(1)} 公里`);
 export const formatPrice = (p: number | null) => (p ? '$'.repeat(p) : '價位不明');
 

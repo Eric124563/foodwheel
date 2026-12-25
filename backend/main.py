@@ -62,6 +62,7 @@ PRICE_LEVELS = {
 
 
 class SearchRequest(BaseModel):
+    """App 送來的搜尋條件。Field(ge=, le=) 會自動檢查範圍，不合法的請求直接回 422，不會打到 Google。"""
     lat: float = Field(ge=-90, le=90)
     lng: float = Field(ge=-180, le=180)
     radius: int = Field(500, ge=100, le=5000)              # 公尺，預設 500m
@@ -184,6 +185,7 @@ async def fetch_type(client: httpx.AsyncClient, req: SearchRequest, included_typ
 
 @app.post("/search")
 async def search(req: SearchRequest) -> dict:
+    """主要 API：查附近餐廳 → 去重複 → 篩選 → 依情境算權重，回傳給 App 畫轉盤。"""
     key = os.environ.get("GOOGLE_PLACES_API_KEY")
     if not key:
         raise HTTPException(500, "伺服器沒有設定 GOOGLE_PLACES_API_KEY")
@@ -211,4 +213,5 @@ async def search(req: SearchRequest) -> dict:
 
 @app.get("/")
 def health() -> dict:
+    """健康檢查：Render 定期呼叫，確認伺服器還活著。"""
     return {"ok": True}

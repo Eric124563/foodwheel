@@ -1,3 +1,5 @@
+// 轉盤元件：用 SVG 畫扇形，依權重決定每格大小，按中間「轉！」依權重抽籤並播放旋轉動畫
+// labels：店名；weights：每家權重（後端 weights.py 算的）；onResult：轉完回傳抽中第幾家
 import { useRef, useState } from 'react';
 import { Animated, Easing, Pressable, StyleSheet, Text, View } from 'react-native';
 import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
@@ -22,6 +24,7 @@ export default function Wheel({ labels, weights, size, onResult }: Props) {
     return end;
   }, 0);
 
+  // 角度 → SVG 座標（0 度在正上方、順時針）；SVG 的 0 度原本在右邊，所以用 sin/cos 對調
   const point = (deg: number, radius = r) => {
     const rad = (deg * Math.PI) / 180;
     return [r + radius * Math.sin(rad), r - radius * Math.cos(rad)];

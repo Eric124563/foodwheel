@@ -1,3 +1,6 @@
+// 美食輪盤 App 主畫面
+// 畫面結構：全螢幕地圖 → 上方搜尋列與篩選 chips → 下方面板（轉盤 / 抽中的店家卡片）
+// 資料流程：定位 → 呼叫後端 /search（後端查 Google 並算權重）→ 轉盤依權重抽一家 → 導航或記錄
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { StatusBar } from 'expo-status-bar';
@@ -15,6 +18,7 @@ import Confetti from './src/Confetti';
 import FilterSheet, { Chip } from './src/FilterSheet';
 import Wheel from './src/Wheel';
 
+// App 進入點：SafeAreaProvider 讓畫面避開瀏海與底部手勢列
 export default function App() {
   return (
     <SafeAreaProvider>
@@ -24,20 +28,24 @@ export default function App() {
 }
 
 function Main() {
+  // ---------- 畫面狀態 ----------
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const map = useRef<MapView>(null);
+  // coords：使用者目前位置；filters：篩選條件；excluded：不想吃清單；log：飲食紀錄
   const [coords, setCoords] = useState<{ latitude: number; longitude: number } | null>(null);
   const [filters, setFilters] = useState<Filters>(DEFAULT_FILTERS);
   const [excluded, setExcluded] = useState<Excluded[]>([]);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [loading, setLoading] = useState(false);
+  // results：搜尋到的餐廳（null = 還沒搜尋）；winner：抽中的店；context：後端回傳的天氣與時段
   const [results, setResults] = useState<Restaurant[] | null>(null);
   const [winner, setWinner] = useState<Restaurant | null>(null);
   const [log, setLog] = useState<EatLog>([]);
   const [context, setContext] = useState<Context | null>(null);
   const [showWhy, setShowWhy] = useState(false);
 
+  // App 一打開：讀出手機裡存的排除清單和飲食紀錄，並定位
   useEffect(() => {
     loadExcluded().then(setExcluded);
     loadLog().then(setLog);
@@ -55,6 +63,7 @@ function Main() {
     });
   }
 
+  // 取得定位權限與目前位置；沒給權限就提示使用者到設定開啟
   async function locate() {
     const { status } = await Location.requestForegroundPermissionsAsync();
     if (status !== 'granted') {
@@ -67,6 +76,8 @@ function Main() {
     fitCircle(here, filters.radius, false);
   }
 
+  // 把位置、篩選條件、心情快問、飲食紀錄送到後端；後端回傳符合條件的餐廳（含權重）和天氣
+  // history 參數：剛按「就吃這個」時要用最新紀錄重查，不能等 React 更新 state
   async function search(history = log) {
     if (!coords) return locate();
     setLoading(true);
@@ -106,6 +117,7 @@ function Main() {
     }
   }
 
+  // 不想吃：把店加進排除清單（存在手機），並從目前轉盤移除
   async function exclude(r: Restaurant, until: number | null) {
     const next = [...excluded.filter((e) => e.id !== r.id), { id: r.id, name: r.name, until }];
     setExcluded(next);
@@ -122,12 +134,14 @@ function Main() {
     await search(next);
   }
 
+  // 從排除清單移除（篩選頁裡按「移除」）
   async function removeExcluded(id: string) {
     const next = excluded.filter((e) => e.id !== id);
     setExcluded(next);
     await saveExcluded(next);
   }
 
+  // 轉盤停下後：記住抽中的店，地圖移到那家店
   function onWinner(r: Restaurant) {
     setWinner(r);
     map.current?.animateToRegion({ latitude: r.lat - 0.002, longitude: r.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 });

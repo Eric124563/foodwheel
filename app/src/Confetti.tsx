@@ -1,3 +1,4 @@
+// 抽中時的彩帶特效（組員 Streamlit 版的 confetti 改寫成 React Native 動畫）
 import { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, View, useWindowDimensions } from 'react-native';
 

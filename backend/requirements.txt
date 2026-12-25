@@ -1,4 +1,5 @@
-fastapi
-uvicorn
-httpx
-tzdata
+# 後端需要的 Python 套件（Render 部署時會執行 pip install -r requirements.txt）
+fastapi   # 網頁 API 框架：定義 /search 等網址
+uvicorn   # 執行 FastAPI 的伺服器
+httpx     # 呼叫 Google Places 和 Open-Meteo 天氣 API（支援 async 同時查多個）
+tzdata    # 時區資料，用來取得台灣時間（Windows 沒有內建）
