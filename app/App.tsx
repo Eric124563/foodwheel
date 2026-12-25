@@ -12,7 +12,7 @@ import MapView, { Circle, Marker } from 'react-native-maps';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   API_URL, Context, DEFAULT_FILTERS, EatLog, Excluded, FOOD_TYPES, Filters, Restaurant, formatDistance, formatPrice,
-  loadExcluded, loadLog, saveExcluded, saveLog,
+  load, save,
 } from './src/config';
 import Confetti from './src/Confetti';
 import FilterSheet, { Chip } from './src/FilterSheet';
@@ -28,7 +28,6 @@ export default function App() {
 }
 
 function Main() {
-  // ---------- 畫面狀態 ----------
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
   const map = useRef<MapView>(null);
@@ -45,10 +44,10 @@ function Main() {
   const [context, setContext] = useState<Context | null>(null);
   const [showWhy, setShowWhy] = useState(false);
 
-  // App 一打開：讀出手機裡存的排除清單和飲食紀錄，並定位
+  // App 一打開：讀出手機裡存的不想吃清單和飲食紀錄，並定位
   useEffect(() => {
-    loadExcluded().then(setExcluded);
-    loadLog().then(setLog);
+    load<Excluded[]>('excluded', []).then(setExcluded);
+    load<EatLog>('eatLog', []).then(setLog);
     locate();
   }, []);
 
@@ -87,19 +86,7 @@ function Main() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          lat: coords.latitude,
-          lng: coords.longitude,
-          radius: f.radius,
-          food_types: f.foodTypes,
-          price_levels: f.priceLevels,
-          open_now: f.openNow,
-          min_rating: f.minRating,
-          min_reviews: f.minReviews,
-          dine_mode: f.dineMode,
-          exclude_ids: excluded.map((e) => e.id),
-          scene: f.scene,
-          mood: f.mood,
-          history: history.slice(-100),
+          ...f, lat: coords.latitude, lng: coords.longitude, exclude_ids: excluded.map((e) => e.id), history,
         }),
       });
       const data = await res.json();
@@ -117,28 +104,25 @@ function Main() {
     }
   }
 
-  // 不想吃：把店加進排除清單（存在手機），並從目前轉盤移除
-  async function exclude(r: Restaurant, until: number | null) {
-    const next = [...excluded.filter((e) => e.id !== r.id), { id: r.id, name: r.name, until }];
+  // 更新不想吃清單，並存到手機
+  function updateExcluded(next: Excluded[]) {
     setExcluded(next);
-    await saveExcluded(next);
-    setResults(results?.filter((x) => x.id !== r.id) ?? []);
+    save('excluded', next);
+  }
+
+  // 不想吃：加進清單，並從目前轉盤移除
+  function exclude(r: Restaurant) {
+    updateExcluded([...excluded, { id: r.id, name: r.name }]);
+    setResults(results!.filter((x) => x.id !== r.id));
     setWinner(null);
   }
 
-  // 就吃這個：記到飲食紀錄，重新算權重（同一家店近幾天格子會變小）
-  async function eat(r: Restaurant) {
+  // 就吃這個：記到飲食紀錄（最多留 100 筆），用新紀錄重查，同一家店近幾天格子會變小
+  function eat(r: Restaurant) {
     const next: EatLog = [...log, [r.id, new Date().toISOString()] as [string, string]].slice(-100);
     setLog(next);
-    await saveLog(next);
-    await search(next);
-  }
-
-  // 從排除清單移除（篩選頁裡按「移除」）
-  async function removeExcluded(id: string) {
-    const next = excluded.filter((e) => e.id !== id);
-    setExcluded(next);
-    await saveExcluded(next);
+    save('eatLog', next);
+    search(next);
   }
 
   // 轉盤停下後：記住抽中的店，地圖移到那家店
@@ -147,14 +131,15 @@ function Main() {
     map.current?.animateToRegion({ latitude: r.lat - 0.002, longitude: r.lng, latitudeDelta: 0.008, longitudeDelta: 0.008 });
   }
 
+  // 篩選 chip 上的數字：有設定幾項條件
   const filterCount =
-    filters.foodTypes.length + filters.priceLevels.length + (filters.openNow ? 1 : 0) +
-    (filters.minRating ? 1 : 0) + (filters.minReviews ? 1 : 0) + (filters.dineMode !== 'any' ? 1 : 0) +
-    Object.values(filters.mood).filter((a) => a !== '隨便').length + (filters.scene !== 'real' ? 1 : 0);
+    filters.food_types.length + filters.price_levels.length + +filters.open_now + +!!filters.min_rating +
+    +!!filters.min_reviews + +(filters.dine_mode !== 'any') + +(filters.scene !== 'real') +
+    Object.values(filters.mood).filter((a) => a !== '隨便').length;
+  const typeLabel = FOOD_TYPES.filter(([id]) => filters.food_types.includes(id)).map(([, label]) => label).join('、') || '所有';
+  // 「為什麼格子大小不一樣」：有加權原因的店，權重大的排前面；機率 = 自己的權重 / 全部權重總和
   const total = results?.reduce((a, r) => a + r.weight, 0) ?? 1;
-  const typeLabel = filters.foodTypes.length
-    ? FOOD_TYPES.filter((t) => filters.foodTypes.includes(t.id)).map((t) => t.label).join('、')
-    : '所有';
+  const weighted = (results ?? []).filter((r) => r.why.length).sort((a, b) => b.weight - a.weight);
 
   return (
     <View style={styles.container}>
@@ -190,12 +175,12 @@ function Main() {
         </Pressable>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
           <Chip label={`篩選${filterCount ? `（${filterCount}）` : ''}`} selected={filterCount > 0} onPress={() => setSheetOpen(true)} />
-          <Chip label="營業中" selected={filters.openNow} onPress={() => setFilters({ ...filters, openNow: !filters.openNow })} />
-          <Chip label="4.0 ★ 以上" selected={filters.minRating === 4}
-            onPress={() => setFilters({ ...filters, minRating: filters.minRating === 4 ? 0 : 4 })} />
+          <Chip label="營業中" selected={filters.open_now} onPress={() => setFilters({ ...filters, open_now: !filters.open_now })} />
+          <Chip label="4.0 ★ 以上" selected={filters.min_rating === 4}
+            onPress={() => setFilters({ ...filters, min_rating: filters.min_rating === 4 ? 0 : 4 })} />
           <Chip label={`距離 ${formatDistance(filters.radius)}`} selected={false} onPress={() => setSheetOpen(true)} />
-          <Chip label="價位" selected={filters.priceLevels.length > 0} onPress={() => setSheetOpen(true)} />
-          <Chip label="種類" selected={filters.foodTypes.length > 0} onPress={() => setSheetOpen(true)} />
+          <Chip label="價位" selected={filters.price_levels.length > 0} onPress={() => setSheetOpen(true)} />
+          <Chip label="種類" selected={filters.food_types.length > 0} onPress={() => setSheetOpen(true)} />
         </ScrollView>
       </View>
 
@@ -242,10 +227,10 @@ function Main() {
                 </Pressable>
                 {showWhy && (
                   <View style={styles.why}>
-                    {results.filter((r) => r.why.length).length === 0 && (
+                    {weighted.length === 0 && (
                       <Text style={styles.hint}>目前沒有加權，每家機會一樣。可以在篩選裡回答心情快問。</Text>
                     )}
-                    {[...results].filter((r) => r.why.length).sort((a, b) => b.weight - a.weight).map((r) => (
+                    {weighted.map((r) => (
                       <Text key={r.id} style={styles.whyRow}>
                         <Text style={{ fontWeight: '600' }}>{r.name}</Text> {((r.weight / total) * 100).toFixed(1)}%　
                         {r.why.join('、')}
@@ -276,7 +261,7 @@ function Main() {
                   <Pressable style={styles.outline} onPress={() => eat(winner)} accessibilityRole="button">
                     <Text style={styles.outlineText}>就吃這個</Text>
                   </Pressable>
-                  <Pressable style={styles.outline} onPress={() => exclude(winner, null)} accessibilityRole="button">
+                  <Pressable style={styles.outline} onPress={() => exclude(winner)} accessibilityRole="button">
                     <Text style={styles.outlineText}>不想吃</Text>
                   </Pressable>
                 </View>
@@ -301,7 +286,7 @@ function Main() {
           setSheetOpen(false);
           search(log, f);
         }}
-        onRemoveExcluded={removeExcluded}
+        onRemoveExcluded={(id) => updateExcluded(excluded.filter((e) => e.id !== id))}
         onClose={() => setSheetOpen(false)}
       />}
     </View>

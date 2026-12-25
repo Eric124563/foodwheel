@@ -9,7 +9,10 @@
 API 金鑰只放在後端，不會出現在 app 裡。
 
 ## 篩選條件
-價位、食物種類，加上：① 現在營業中 ② 最低星等 ③ 評論數下限 ④ 用餐方式（內用/外帶/外送） ⑤ 排除清單（「這週吃過」7 天後自動解除、「不想吃」永久，存在手機上）
+價位、食物種類，加上：① 現在營業中 ② 最低星等 ③ 評論數下限 ④ 用餐方式（內用/外帶/外送） ⑤ 不想吃清單（存在手機上）
+
+## 轉盤權重（backend/weights.py）
+每家店的格子大小依天氣、時段、心情快問（趕時間／熱或清爽／省錢）和防吃膩紀錄（「就吃這個」）連續相乘決定；篩選頁的「情境」可以模擬雨天晚餐、炎熱中午。
 
 ## 1. Google Places 金鑰
 1. 到 Google Cloud Console 建專案、綁定帳單（有每月免費額度）。
@@ -21,13 +24,13 @@ cd backend
 py -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
-python test_main.py                       # 篩選邏輯自我檢查
+python test_main.py                       # 篩選與權重的自我檢查
 set GOOGLE_PLACES_API_KEY=你的金鑰
 uvicorn main:app --host 0.0.0.0 --port 8000
 ```
 瀏覽器開 http://localhost:8000/docs 可以直接試 API（報告截圖好用）。
 
-**TestFlight 一定要把後端部署到 https 網址**（iOS 不允許 http）。例如 Render：New Web Service → 指向 `backend/` → Start command `uvicorn main:app --host 0.0.0.0 --port $PORT` → 環境變數設 `GOOGLE_PLACES_API_KEY`。
+**TestFlight 一定要把後端部署到 https 網址**（iOS 不允許 http）。本專案用 Render：New → Blueprint → 選這個 repo，會照 `render.yaml` 建立，之後每次推到 main 自動重新部署。
 
 ## 3. 跑 app
 ```

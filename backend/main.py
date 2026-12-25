@@ -31,34 +31,20 @@ CACHE_SECONDS = 600
 
 # 每個類型搭配的中文關鍵字。實測台北車站 1km：日式用「餐廳」只查到 4 家、用「日式料理」查到 54 家
 TYPE_QUERIES = {
-    "restaurant": "餐廳",
-    "chinese_restaurant": "中式料理",
-    "japanese_restaurant": "日式料理",
-    "korean_restaurant": "韓式料理",
-    "thai_restaurant": "泰式料理",
-    "vietnamese_restaurant": "越南料理",
-    "italian_restaurant": "義式料理",
-    "american_restaurant": "美式餐廳",
-    "ramen_restaurant": "拉麵",
-    "yakiniku_restaurant": "燒肉",
-    "fast_food_restaurant": "速食",
-    "brunch_restaurant": "早午餐",
-    "cafe": "咖啡廳",
-    "vegetarian_restaurant": "素食",
+    "restaurant": "餐廳", "chinese_restaurant": "中式料理", "japanese_restaurant": "日式料理",
+    "korean_restaurant": "韓式料理", "thai_restaurant": "泰式料理", "vietnamese_restaurant": "越南料理",
+    "italian_restaurant": "義式料理", "american_restaurant": "美式餐廳", "ramen_restaurant": "拉麵",
+    "yakiniku_restaurant": "燒肉", "fast_food_restaurant": "速食", "brunch_restaurant": "早午餐",
+    "cafe": "咖啡廳", "vegetarian_restaurant": "素食",
 }
 
 # 沒選食物種類時查這些。小吃、早餐店在 Google 上的分類很雜，所以不限類型、只用關鍵字查
 KEYWORD_ONLY = ["小吃", "早餐店"]
 DEFAULT_TYPES = ["restaurant", "fast_food_restaurant", *KEYWORD_ONLY]
 
-# Google 的價位代碼 → 1~4 級（$ ~ $$$$）
-PRICE_LEVELS = {
-    "PRICE_LEVEL_FREE": 0,
-    "PRICE_LEVEL_INEXPENSIVE": 1,
-    "PRICE_LEVEL_MODERATE": 2,
-    "PRICE_LEVEL_EXPENSIVE": 3,
-    "PRICE_LEVEL_VERY_EXPENSIVE": 4,
-}
+# Google 的價位代碼 → 0~4 級（$ ~ $$$$）
+PRICE_LEVELS = {f"PRICE_LEVEL_{name}": i for i, name in enumerate(
+    ["FREE", "INEXPENSIVE", "MODERATE", "EXPENSIVE", "VERY_EXPENSIVE"])}
 
 
 class SearchRequest(BaseModel):
@@ -94,9 +80,10 @@ def distance_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
 def simplify(place: dict, lat: float, lng: float) -> dict:
     """把 Google 回傳的巢狀資料整理成 app 好用的扁平格式。"""
     loc = place.get("location", {})
+    name = place.get("displayName", {}).get("text", "（無名稱）")
     return {
         "id": place["id"],
-        "name": place.get("displayName", {}).get("text", "（無名稱）"),
+        "name": name,
         "address": place.get("formattedAddress", ""),
         "lat": loc.get("latitude"),
         "lng": loc.get("longitude"),
@@ -109,7 +96,7 @@ def simplify(place: dict, lat: float, lng: float) -> dict:
         "takeout": place.get("takeout"),
         "delivery": place.get("delivery"),
         "category": place.get("primaryTypeDisplayName", {}).get("text", ""),
-        "cuisine": cuisine_of(place.get("displayName", {}).get("text", ""), place.get("primaryType")),
+        "cuisine": cuisine_of(name, place.get("primaryType")),
         "maps_url": place.get("googleMapsUri", ""),
     }
 
