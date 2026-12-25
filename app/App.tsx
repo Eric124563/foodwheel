@@ -8,13 +8,12 @@ import {
 import MapView, { Circle, Marker } from 'react-native-maps';
 import { SafeAreaProvider, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  API_URL, DEFAULT_FILTERS, Excluded, FOOD_TYPES, Filters, Restaurant, formatDistance, formatPrice, loadExcluded,
-  saveExcluded,
+  API_URL, Context, DEFAULT_FILTERS, EatLog, Excluded, FOOD_TYPES, Filters, Restaurant, formatDistance, formatPrice,
+  loadExcluded, loadLog, saveExcluded, saveLog,
 } from './src/config';
+import Confetti from './src/Confetti';
 import FilterSheet, { Chip } from './src/FilterSheet';
 import Wheel from './src/Wheel';
-
-const WEEK = 7 * 24 * 60 * 60 * 1000;
 
 export default function App() {
   return (
@@ -35,9 +34,13 @@ function Main() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState<Restaurant[] | null>(null);
   const [winner, setWinner] = useState<Restaurant | null>(null);
+  const [log, setLog] = useState<EatLog>([]);
+  const [context, setContext] = useState<Context | null>(null);
+  const [showWhy, setShowWhy] = useState(false);
 
   useEffect(() => {
     loadExcluded().then(setExcluded);
+    loadLog().then(setLog);
     locate();
   }, []);
 
@@ -64,7 +67,7 @@ function Main() {
     fitCircle(here, filters.radius, false);
   }
 
-  async function search() {
+  async function search(history = log) {
     if (!coords) return locate();
     setLoading(true);
     setWinner(null);
@@ -83,6 +86,9 @@ function Main() {
           min_reviews: filters.minReviews,
           dine_mode: filters.dineMode,
           exclude_ids: excluded.map((e) => e.id),
+          scene: filters.scene,
+          mood: filters.mood,
+          history: history.slice(-100),
         }),
       });
       const data = await res.json();
@@ -91,6 +97,7 @@ function Main() {
         return;
       }
       setResults(data.restaurants);
+      setContext(data.context);
       fitCircle(coords, filters.radius, true);
     } catch (e) {
       Alert.alert('連不到伺服器', `${(e as Error).message}\n\n請確認網路，或稍等 30 秒讓後端 ${API_URL} 醒來再試。`);
@@ -107,6 +114,14 @@ function Main() {
     setWinner(null);
   }
 
+  // 就吃這個：記到飲食紀錄，重新算權重（同一家店近幾天格子會變小）
+  async function eat(r: Restaurant) {
+    const next: EatLog = [...log, [r.id, new Date().toISOString()] as [string, string]].slice(-100);
+    setLog(next);
+    await saveLog(next);
+    await search(next);
+  }
+
   async function removeExcluded(id: string) {
     const next = excluded.filter((e) => e.id !== id);
     setExcluded(next);
@@ -120,7 +135,9 @@ function Main() {
 
   const filterCount =
     filters.foodTypes.length + filters.priceLevels.length + (filters.openNow ? 1 : 0) +
-    (filters.minRating ? 1 : 0) + (filters.minReviews ? 1 : 0) + (filters.dineMode !== 'any' ? 1 : 0);
+    (filters.minRating ? 1 : 0) + (filters.minReviews ? 1 : 0) + (filters.dineMode !== 'any' ? 1 : 0) +
+    Object.values(filters.mood).filter((a) => a !== '隨便').length + (filters.scene !== 'real' ? 1 : 0);
+  const total = results?.reduce((a, r) => a + r.weight, 0) ?? 1;
   const typeLabel = filters.foodTypes.length
     ? FOOD_TYPES.filter((t) => filters.foodTypes.includes(t.id)).map((t) => t.label).join('、')
     : '所有';
@@ -175,7 +192,7 @@ function Main() {
           <Pressable style={[styles.fab, { bottom: insets.bottom + 96 }]} onPress={locate} accessibilityLabel="回到我的位置">
             <MaterialIcons name="my-location" size={24} color="#1A73E8" />
           </Pressable>
-          <Pressable style={[styles.searchBtn, { bottom: insets.bottom + 24 }]} onPress={search} disabled={loading}
+          <Pressable style={[styles.searchBtn, { bottom: insets.bottom + 24 }]} onPress={() => search()} disabled={loading}
             accessibilityRole="button">
             {loading ? <ActivityIndicator color="#fff" /> : <MaterialIcons name="casino" size={22} color="#fff" />}
             <Text style={styles.searchBtnText}>{loading ? '搜尋中…' : '搜尋附近餐廳'}</Text>
@@ -197,7 +214,33 @@ function Main() {
               <Text style={styles.empty}>這個範圍內沒有符合條件的餐廳，試著放寬篩選或加大距離。</Text>
             )}
             {results.length > 0 && !winner && (
-              <Wheel labels={results.map((r) => r.name)} size={Math.min(width - 32, 340)} onResult={(i) => onWinner(results[i])} />
+              <>
+                {context && (
+                  <Text style={styles.hint}>
+                    {context.temp === null ? '天氣讀取失敗' : `${context.rain ? '🌧️ 下雨' : '無雨'}　${Math.round(context.temp)}°C`}
+                    　{context.hour} 時{filters.scene !== 'real' ? '（模擬）' : ''}
+                  </Text>
+                )}
+                <Wheel labels={results.map((r) => r.name)} weights={results.map((r) => r.weight)}
+                  size={Math.min(width - 32, 340)} onResult={(i) => onWinner(results[i])} />
+                <Pressable onPress={() => setShowWhy(!showWhy)} accessibilityRole="button" style={styles.again}>
+                  <Text style={styles.outlineText}>為什麼格子大小不一樣？</Text>
+                  <MaterialIcons name={showWhy ? 'expand-less' : 'expand-more'} size={18} color="#1A73E8" />
+                </Pressable>
+                {showWhy && (
+                  <View style={styles.why}>
+                    {results.filter((r) => r.why.length).length === 0 && (
+                      <Text style={styles.hint}>目前沒有加權，每家機會一樣。可以在篩選裡回答心情快問。</Text>
+                    )}
+                    {[...results].filter((r) => r.why.length).sort((a, b) => b.weight - a.weight).map((r) => (
+                      <Text key={r.id} style={styles.whyRow}>
+                        <Text style={{ fontWeight: '600' }}>{r.name}</Text> {((r.weight / total) * 100).toFixed(1)}%　
+                        {r.why.join('、')}
+                      </Text>
+                    ))}
+                  </View>
+                )}
+              </>
             )}
 
             {/* 抽中後收起輪盤，只留像 Google Maps 店家資訊的卡片 */}
@@ -217,8 +260,8 @@ function Main() {
                     <MaterialIcons name="directions" size={18} color="#fff" />
                     <Text style={styles.primaryText}>導航</Text>
                   </Pressable>
-                  <Pressable style={styles.outline} onPress={() => exclude(winner, Date.now() + WEEK)} accessibilityRole="button">
-                    <Text style={styles.outlineText}>這週吃過</Text>
+                  <Pressable style={styles.outline} onPress={() => eat(winner)} accessibilityRole="button">
+                    <Text style={styles.outlineText}>就吃這個</Text>
                   </Pressable>
                   <Pressable style={styles.outline} onPress={() => exclude(winner, null)} accessibilityRole="button">
                     <Text style={styles.outlineText}>不想吃</Text>
@@ -233,6 +276,8 @@ function Main() {
           </ScrollView>
         </View>
       )}
+
+      {winner && <Confetti />}
 
       {sheetOpen && <FilterSheet
         filters={filters}
@@ -294,5 +339,8 @@ const styles = StyleSheet.create({
   primaryText: { color: '#fff', fontWeight: '600' },
   outline: { borderWidth: 1, borderColor: '#DADCE0', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 8 },
   outlineText: { color: '#1A73E8', fontWeight: '600' },
+  hint: { color: '#70757A', marginBottom: 4 },
+  why: { alignSelf: 'stretch', paddingBottom: 8 },
+  whyRow: { color: '#3C4043', paddingVertical: 4 },
   again: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 4, marginTop: 12, paddingVertical: 8 },
 });

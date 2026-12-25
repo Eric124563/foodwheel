@@ -1,9 +1,11 @@
 """篩選邏輯自我檢查：python test_main.py"""
 import asyncio
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException
 
 from main import SearchRequest, apply_filters, distance_m, fetch_type, pages_for
+from weights import TZ, cuisine_of, weigh
 
 
 def shop(id, distance, **kw):
@@ -73,4 +75,23 @@ try:
     raise AssertionError("應該要丟出 429")
 except HTTPException as e:
     assert e.status_code == 429 and "配額" in e.detail
+# 料理判斷：店名優先，其次 Google 類型
+assert cuisine_of("老王牛肉麵", "restaurant") == "牛肉麵"
+assert cuisine_of("麥當勞-中壢店", "fast_food_restaurant") == "漢堡"
+assert cuisine_of("某某食堂", "ramen_restaurant") == "拉麵"
+assert cuisine_of("某某食堂", "restaurant") == ""
+assert cuisine_of("餐車鹽酥雞", "fast_food_restaurant") == ""  # 速食不等於漢堡
+
+# 權重：雨天晚餐的火鍋 = 下雨 ×2、晚餐 ×1.3；趕時間再 ×0.4
+w, why = weigh("火鍋", "a", 18, True, 18, {}, [])
+assert abs(w - 2.6) < 1e-9 and why == ["下雨想喝熱湯", "晚餐吃豐盛點"]
+assert abs(weigh("火鍋", "a", 18, True, 18, {"rush": "很趕"}, [])[0] - 1.04) < 1e-9
+assert weigh("", "a", None, False, 15, {}, []) == (1.0, [])
+
+# 防吃膩：今天吃過 30%、2~3 天前 60%、4 天前不影響
+now = datetime.now(TZ)
+assert weigh("", "a", None, False, 15, {}, [("a", now.isoformat())]) == (0.3, ["今天吃過"])
+assert weigh("", "a", None, False, 15, {}, [("a", (now - timedelta(days=2)).isoformat())]) == (0.6, ["2 天前吃過"])
+assert weigh("", "a", None, False, 15, {}, [("a", (now - timedelta(days=4)).isoformat())]) == (1.0, [])
+assert weigh("", "b", None, False, 15, {}, [("a", now.isoformat())]) == (1.0, [])
 print("all tests passed")

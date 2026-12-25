@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from 'react-native';
 import {
-  DEFAULT_FILTERS, DINE_OPTIONS, Excluded, FOOD_TYPES, Filters, RADIUS_OPTIONS, RATING_OPTIONS, REVIEW_OPTIONS,
-  formatDistance,
+  DEFAULT_FILTERS, DINE_OPTIONS, Excluded, FOOD_TYPES, Filters, MOOD_QUESTIONS, RADIUS_OPTIONS, RATING_OPTIONS,
+  REVIEW_OPTIONS, SCENES, formatDistance,
 } from './config';
 
 type Props = {
@@ -109,8 +109,25 @@ export default function FilterSheet({ filters, excluded, onApply, onRemoveExclud
             ))}
           </View>
 
+          <Text style={styles.section}>心情快問（影響轉盤格子大小）</Text>
+          {MOOD_QUESTIONS.map((q) => (
+            <View key={q.id} style={[styles.row, { alignItems: 'center', marginBottom: 8 }]}>
+              <Text style={{ width: 120 }}>{q.label}</Text>
+              {q.options.map((o) => (
+                <Chip key={o} label={o} selected={f.mood[q.id] === o} onPress={() => set({ mood: { ...f.mood, [q.id]: o } })} />
+              ))}
+            </View>
+          ))}
+
+          <Text style={styles.section}>情境</Text>
+          <View style={styles.row}>
+            {SCENES.map((s) => (
+              <Chip key={s.id} label={s.label} selected={f.scene === s.id} onPress={() => set({ scene: s.id })} />
+            ))}
+          </View>
+
           <Text style={styles.section}>排除清單（{excluded.length}）</Text>
-          {excluded.length === 0 && <Text style={styles.hint}>抽到後按「這週吃過」或「不想吃」就會加進來</Text>}
+          {excluded.length === 0 && <Text style={styles.hint}>抽到後按「不想吃」就會加進來</Text>}
           {excluded.map((e) => (
             <View key={e.id} style={styles.excludedRow}>
               <Text style={{ flex: 1 }} numberOfLines={1}>

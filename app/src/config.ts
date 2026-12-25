@@ -3,6 +3,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 export const API_URL = process.env.EXPO_PUBLIC_API_URL ?? 'http://localhost:8000';
 
 export type DineMode = 'any' | 'dineIn' | 'takeout' | 'delivery';
+export type Scene = 'real' | 'rain_dinner' | 'hot_noon';
+export type Mood = { rush: string; feel: string; budget: string };
 
 export type Filters = {
   radius: number;
@@ -12,6 +14,8 @@ export type Filters = {
   minRating: number;
   minReviews: number;
   dineMode: DineMode;
+  scene: Scene;
+  mood: Mood;
 };
 
 export const DEFAULT_FILTERS: Filters = {
@@ -22,6 +26,8 @@ export const DEFAULT_FILTERS: Filters = {
   minRating: 0,
   minReviews: 0,
   dineMode: 'any',
+  scene: 'real',
+  mood: { rush: '隨便', feel: '隨便', budget: '隨便' },
 };
 
 export type Restaurant = {
@@ -37,7 +43,12 @@ export type Restaurant = {
   open_now: boolean | null;
   category: string;
   maps_url: string;
+  cuisine: string;
+  weight: number; // 權重越大，轉盤格子越大
+  why: string[]; // 權重的原因，例如「下雨想喝熱湯」
 };
+
+export type Context = { temp: number | null; rain: boolean; hour: number };
 
 // Google Places 的餐廳類型（Table A）
 export const FOOD_TYPES = [
@@ -66,6 +77,18 @@ export const DINE_OPTIONS: { id: DineMode; label: string }[] = [
   { id: 'delivery', label: '外送' },
 ];
 
+// 情境模擬與心情快問（規則在後端 weights.py）
+export const SCENES: { id: Scene; label: string }[] = [
+  { id: 'real', label: '實際情況' },
+  { id: 'rain_dinner', label: '模擬：雨天晚餐' },
+  { id: 'hot_noon', label: '模擬：炎熱中午' },
+];
+export const MOOD_QUESTIONS: { id: keyof Mood; label: string; options: string[] }[] = [
+  { id: 'rush', label: '⏱️ 趕時間嗎？', options: ['隨便', '很趕', '不趕'] },
+  { id: 'feel', label: '🌡️ 想吃什麼感覺？', options: ['隨便', '熱呼呼', '清爽'] },
+  { id: 'budget', label: '💰 想省錢嗎？', options: ['隨便', '省一點', '吃好點'] },
+];
+
 export const formatDistance = (m: number) => (m < 1000 ? `${m} 公尺` : `${(m / 1000).toFixed(1)} 公里`);
 export const formatPrice = (p: number | null) => (p ? '$'.repeat(p) : '價位不明');
 
@@ -80,4 +103,15 @@ export async function loadExcluded(): Promise<Excluded[]> {
 
 export async function saveExcluded(list: Excluded[]) {
   await AsyncStorage.setItem(KEY, JSON.stringify(list));
+}
+
+// 飲食紀錄：[place id, ISO 時間]，後端用來做防吃膩（今天/昨天吃過 30%、2~3 天前 60%）
+export type EatLog = [string, string][];
+
+export async function loadLog(): Promise<EatLog> {
+  return JSON.parse((await AsyncStorage.getItem('eatLog')) ?? '[]');
+}
+
+export async function saveLog(log: EatLog) {
+  await AsyncStorage.setItem('eatLog', JSON.stringify(log));
 }

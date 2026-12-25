@@ -4,17 +4,24 @@ import Svg, { Circle, G, Path, Text as SvgText } from 'react-native-svg';
 
 const COLORS = ['#4285F4', '#EA4335', '#FBBC05', '#34A853', '#AB47BC', '#00ACC1'];
 
-type Props = { labels: string[]; size: number; onResult: (index: number) => void };
+type Props = { labels: string[]; weights: number[]; size: number; onResult: (index: number) => void };
 
-export default function Wheel({ labels, size, onResult }: Props) {
+export default function Wheel({ labels, weights, size, onResult }: Props) {
   const [rotation] = useState(() => new Animated.Value(0));
   const current = useRef(0);
   const [spinning, setSpinning] = useState(false);
   const n = labels.length;
   const r = size / 2;
-  const seg = 360 / n;
 
-  // 角度從正上方開始、順時針計算
+  // 依權重比例切格子：spans 記錄每家店的 (起始角, 結束角)，0 度在正上方、順時針
+  const total = weights.reduce((a, b) => a + b, 0);
+  const spans: [number, number][] = [];
+  weights.reduce((start, w) => {
+    const end = start + (360 * w) / total;
+    spans.push([start, end]);
+    return end;
+  }, 0);
+
   const point = (deg: number, radius = r) => {
     const rad = (deg * Math.PI) / 180;
     return [r + radius * Math.sin(rad), r - radius * Math.cos(rad)];
@@ -23,10 +30,14 @@ export default function Wheel({ labels, size, onResult }: Props) {
   const spin = () => {
     if (spinning || n === 0) return;
     setSpinning(true);
-    const index = Math.floor(Math.random() * n);
-    const center = (index + 0.5) * seg;
-    // 轉 5 圈以上，最後讓中選那格的中心停在上方指針
-    const target = current.current - (current.current % 360) + 360 * 5 + (360 - center);
+    // 依權重抽籤：格子越大越容易中
+    let x = Math.random() * total;
+    let index = weights.findIndex((w) => (x -= w) < 0);
+    if (index < 0) index = n - 1;
+    const [a, b] = spans[index];
+    const stop = a + (b - a) * (0.15 + Math.random() * 0.7); // 停在格子內隨機位置，不會每次都停正中間
+    // 轉 5 圈以上，三次方緩動減速，讓 stop 那個角度停在上方指針
+    const target = current.current - (current.current % 360) + 360 * 5 + (360 - stop);
     current.current = target;
     Animated.timing(rotation, {
       toValue: target,
@@ -39,10 +50,6 @@ export default function Wheel({ labels, size, onResult }: Props) {
     });
   };
 
-  // 店名靠外緣對齊（外緣最寬）；字級取 7 個字最內側那端仍不超出格子的大小
-  // shortcut: 超過約 120 家字會小於 6，看不清楚時再加點格子放大或指針店名
-  const segRad = (2 * Math.PI) / n;
-  const fontSize = Math.min(13, (segRad * (r - 4)) / (1 + 7 * segRad));
   const rotate = rotation.interpolate({ inputRange: [0, 360], outputRange: ['0deg', '360deg'] });
 
   return (
@@ -53,15 +60,15 @@ export default function Wheel({ labels, size, onResult }: Props) {
           {n === 1 ? (
             <Circle cx={r} cy={r} r={r} fill={COLORS[0]} />
           ) : (
-            labels.map((_, i) => {
-              const [x0, y0] = point(i * seg);
-              const [x1, y1] = point((i + 1) * seg);
+            spans.map(([a, b], i) => {
+              const [x0, y0] = point(a);
+              const [x1, y1] = point(b);
               // 顏色數若剛好讓最後一格和第一格同色，就換一個顏色
               const color = i === n - 1 && n % COLORS.length === 1 ? COLORS[2] : COLORS[i % COLORS.length];
               return (
                 <Path
                   key={i}
-                  d={`M${r},${r} L${x0},${y0} A${r},${r} 0 ${seg > 180 ? 1 : 0} 1 ${x1},${y1} Z`}
+                  d={`M${r},${r} L${x0},${y0} A${r},${r} 0 ${b - a > 180 ? 1 : 0} 1 ${x1},${y1} Z`}
                   fill={color}
                   stroke="#fff"
                   strokeWidth={n > 40 ? 0.5 : 1}
@@ -69,12 +76,20 @@ export default function Wheel({ labels, size, onResult }: Props) {
               );
             })
           )}
-          {labels.map((label, i) => {
-            const center = (i + 0.5) * seg;
+          {spans.map(([a, b], i) => {
+            const center = (a + b) / 2;
+            const label = labels[i];
             const text = label.length > 6 ? label.slice(0, 6) + '…' : label;
+            // 店名靠外緣排；字級取「7 個字最內側那端仍不超出這一格」的大小，格子越大字越大
+            // shortcut: 店太多（約 120 家以上）字會小於 6，看不清楚時再加點格子放大
+            const segRad = Math.min(((b - a) * Math.PI) / 180, 1);
+            const fontSize = Math.min(13, (segRad * (r - 4)) / (1 + 7 * segRad));
+            // 防倒置：左半圈的字轉 180° 再從外緣往內排，才不會上下顛倒
+            const flip = center > 180;
             return (
-              <G key={`t${i}`} rotation={center - 90} origin={`${r}, ${r}`}>
-                <SvgText x={size - 4} y={r + fontSize / 3} fill="#fff" fontSize={fontSize} fontWeight="bold" textAnchor="end">
+              <G key={`t${i}`} rotation={flip ? center + 90 : center - 90} origin={`${r}, ${r}`}>
+                <SvgText x={flip ? 4 : size - 4} y={r + fontSize / 3} fill="#fff" fontSize={fontSize}
+                  fontWeight="bold" textAnchor={flip ? 'start' : 'end'}>
                   {text}
                 </SvgText>
               </G>

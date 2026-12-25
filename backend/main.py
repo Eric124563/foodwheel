@@ -8,18 +8,21 @@ import asyncio
 import math
 import os
 import time
+from datetime import datetime
 from typing import Literal
 
 import httpx
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
+from weights import SCENES, TZ, cuisine_of, fetch_weather, weigh
+
 PLACES_URL = "https://places.googleapis.com/v1/places:searchText"
 FIELD_MASK = ",".join([
     "places.id", "places.displayName", "places.location", "places.formattedAddress",
     "places.rating", "places.userRatingCount", "places.priceLevel",
     "places.currentOpeningHours.openNow", "places.dineIn", "places.takeout",
-    "places.delivery", "places.primaryTypeDisplayName", "places.googleMapsUri",
+    "places.delivery", "places.primaryType", "places.primaryTypeDisplayName", "places.googleMapsUri",
     "nextPageToken",
 ])
 MAX_PAGES = 3  # Google 每次查詢最多 3 頁 × 20 筆 = 60 筆
@@ -69,6 +72,10 @@ class SearchRequest(BaseModel):
     min_reviews: int = Field(0, ge=0)                      # ③ 評論數下限
     dine_mode: Literal["any", "dineIn", "takeout", "delivery"] = "any"  # ④ 用餐方式
     exclude_ids: list[str] = []                            # ⑤ 排除清單（app 端記錄的 place id）
+    # 情境感知 + 心情快問 + 飲食紀錄：只影響轉盤格子大小，不會篩掉店
+    scene: Literal["real", "rain_dinner", "hot_noon"] = "real"  # 模擬模式
+    mood: dict[str, str] = {}                              # {"rush": "很趕", "feel": "清爽", "budget": "省一點"}
+    history: list[tuple[str, str]] = Field([], max_length=100)  # [(place id, ISO 時間)]
 
 
 app = FastAPI(title="美食輪盤 API")
@@ -101,6 +108,7 @@ def simplify(place: dict, lat: float, lng: float) -> dict:
         "takeout": place.get("takeout"),
         "delivery": place.get("delivery"),
         "category": place.get("primaryTypeDisplayName", {}).get("text", ""),
+        "cuisine": cuisine_of(place.get("displayName", {}).get("text", ""), place.get("primaryType")),
         "maps_url": place.get("googleMapsUri", ""),
     }
 
@@ -188,7 +196,17 @@ async def search(req: SearchRequest) -> dict:
     # 不同類型可能查到同一家店，用 id 去除重複
     unique = {p["id"]: simplify(p, req.lat, req.lng) for batch in results for p in batch}
     restaurants = apply_filters(list(unique.values()), req)
-    return {"count": len(restaurants), "restaurants": restaurants}
+
+    # 取得情境 → 計算權重
+    if req.scene in SCENES:
+        temp, rain, hour = SCENES[req.scene]
+    else:
+        temp, rain = await fetch_weather(req.lat, req.lng)
+        hour = datetime.now(TZ).hour
+    for p in restaurants:
+        p["weight"], p["why"] = weigh(p["cuisine"], p["id"], temp, rain, hour, req.mood, req.history)
+    return {"count": len(restaurants), "restaurants": restaurants,
+            "context": {"temp": temp, "rain": rain, "hour": hour}}
 
 
 @app.get("/")
